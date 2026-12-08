@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useRef } from 'react'
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
@@ -10,28 +10,61 @@ import { Header } from '@/components/Header'
 import { Navbar } from '@/components/NavBar'
 import Footer from '@/components/Footer'
 import Image from 'next/image'
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 
 export default function JoinPage() {
-  const [loading, setLoading] = useState(false)
+    const [loading, setLoading] = useState(false)
+    const [turnstileToken, setTurnstileToken] = useState("")
+    const [error, setError] = useState("")
+
+    const turnstileRef = useRef<TurnstileInstance>(null)
+    const startedAt = useRef(0)
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    setLoading(true)
-    const form = e.currentTarget
-    const formData = new FormData(form)
+  e.preventDefault()
 
-    const response = await fetch('/api/join', {
-      method: 'POST',
+  if (loading) return
+
+  if (!turnstileToken) {
+    setError("Please complete the security verification.")
+    return
+  }
+
+  setLoading(true)
+  setError("")
+
+  const form = e.currentTarget
+  const formData = new FormData(form)
+
+  formData.set("turnstileToken", turnstileToken)
+  formData.set("startedAt", String(startedAt.current))
+  formData.delete("cf-turnstile-response")
+
+  try {
+    const response = await fetch("/api/join", {
+      method: "POST",
       body: formData,
     })
-
-    setLoading(false)
 
     if (response.ok) {
       form.reset()
       window.location.href = "/join-thank-you"
+      return
     }
+
+    const result = await response.json().catch(() => ({}))
+
+    setError(
+      result.error || "Failed to submit application. Please try again."
+    )
+  } catch {
+    setError("Something went wrong. Please try again.")
+  } finally {
+    setLoading(false)
+    setTurnstileToken("")
+    turnstileRef.current?.reset()
   }
+}
 
   return (
     <>
@@ -62,7 +95,26 @@ export default function JoinPage() {
         </div>
 
         <Card className="p-6 sm:p-8 shadow-md bg-white rounded-xl">
-          <form onSubmit={handleSubmit} encType="multipart/form-data" className="space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            onFocusCapture={() => {
+              if (!startedAt.current) {
+                startedAt.current = Date.now()
+              }
+            }}
+            encType="multipart/form-data"
+            className="space-y-4"
+          >
+            
+            <input
+              type="text"
+              name="website"
+              tabIndex={-1}
+              autoComplete="off"
+              className="hidden"
+            />
+
+          
             <div>
               <Label htmlFor="name">Full Name</Label>
               <Input type="text" id="name" name="name" required />
@@ -100,8 +152,34 @@ export default function JoinPage() {
                 placeholder="Why do you want to work with us?"
               />
             </div>
-            <Button type="submit" className="w-full bg-[#a36d48] hover:bg-[#8e5d3c] text-white" disabled={loading}>
-              {loading ? 'Submitting...' : 'Submit Application'}
+            <Turnstile
+              ref={turnstileRef}
+              siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
+              onSuccess={(token) => {
+                setTurnstileToken(token)
+                setError("")
+              }}
+              onExpire={() => {
+                setTurnstileToken("")
+              }}
+              onError={() => {
+                setTurnstileToken("")
+                setError("Security verification failed. Please try again.")
+              }}
+            />
+
+            {error && (
+              <p role="alert" className="text-sm text-red-600 text-center">
+                {error}
+              </p>
+            )}
+
+            <Button
+              type="submit"
+              className="w-full bg-[#a36d48] hover:bg-[#8e5d3c] text-white"
+              disabled={loading || !turnstileToken}
+            >
+              {loading ? "Submitting..." : "Submit Application"}
             </Button>
           </form>
         </Card>
