@@ -219,11 +219,11 @@ export default function ContactPage() {
                 onExpire={() => {
                   setTurnstileToken("")
                 }}
-                onError={() => {
+                onError={(errorCode) => {
+                  console.error("Cloudflare Turnstile error:", errorCode)
+
                   setTurnstileToken("")
-                  setError(
-                    "Security verification failed. Please try again."
-                  )
+                  setError(`Security verification failed. Error: ${errorCode}`)
                 }}
               />
             </div>
